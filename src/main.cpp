@@ -52,6 +52,9 @@ namespace {
 		std::vector<Ev> local;
 		size_t localIdx = 0;
 		bool died = false;
+		int restarts = 0;
+		int deathObject = -2;
+		float deathY = 0.f;
 		bool reachedEnd = false;
 		int idleTicks = 0;
 		long long lastProg = -1;
@@ -75,6 +78,7 @@ namespace {
 	Results g_res;
 
 	std::string g_msg;
+	std::string g_msg2;
 	std::string g_levelName;
 	bool g_dirty = true;
 
@@ -137,7 +141,7 @@ namespace {
 		return std::max<long long>(0, pressStep(click) - g_scan.rangeS - 1);
 	}
 
-	void abortScan(PlayLayer* pl, std::string const& why) {
+	void abortScan(PlayLayer* pl, std::string const& why, std::string const& why2 = "") {
 		g_scan.active = false;
 		g_scan.phase = Phase::Idle;
 		if (g_scan.snap) {
@@ -145,6 +149,7 @@ namespace {
 			g_scan.snap = nullptr;
 		}
 		g_msg = why;
+		g_msg2 = why2;
 		g_dirty = true;
 		log::warn("window scan aborted: {}", why);
 		if (pl) pl->resetLevelFromStart();
@@ -246,6 +251,7 @@ namespace {
 		computeStats();
 		g_res.ready = true;
 		g_msg.clear();
+		g_msg2.clear();
 		g_dirty = true;
 		writeLog();
 		log::info("window scan finished: {} clicks", g_res.windows.size());
@@ -264,7 +270,9 @@ namespace {
 		int nPress = static_cast<int>(g_scan.pressEv.size());
 		switch (g_scan.phase) {
 			case Phase::Restart: {
-				pl->resetLevelFromStart();
+				if (g_scan.restarts % 2 == 1) pl->resetLevel();
+				else pl->resetLevelFromStart();
+				g_scan.deathObject = -2;
 				g_scan.died = false;
 				g_scan.reachedEnd = false;
 				g_scan.baseIdx = 0;
@@ -277,7 +285,14 @@ namespace {
 			}
 			case Phase::Advance: {
 				if (g_scan.died) {
-					abortScan(pl, fmt::format("scan stopped: replay died at frame {} (turn your bot off and try again)", progressOf(pl)));
+					if (progressOf(pl) < 40 && g_scan.restarts < 3) {
+						g_scan.restarts++;
+						g_scan.phase = Phase::Restart;
+						break;
+					}
+					abortScan(pl,
+						fmt::format("scan failed: died at frame {} obj {} y {:.0f}", progressOf(pl), g_scan.deathObject, g_scan.deathY),
+						fmt::format("tries {} events {} first click {}", g_scan.restarts + 1, g_scan.ev.size(), pressStep(0)));
 					break;
 				}
 				if (progressOf(pl) >= snapStepFor(g_scan.click)) {
@@ -287,13 +302,13 @@ namespace {
 				injectDue(pl, g_scan.ev, g_scan.baseIdx);
 				stepGame(pl);
 				trackIdle(pl);
-				if (g_scan.idleTicks > 5000) abortScan(pl, "scan stopped: the game stopped advancing");
+				if (g_scan.idleTicks > 5000) abortScan(pl, "scan failed: game stopped advancing");
 				break;
 			}
 			case Phase::Snapshot: {
 				CheckpointObject* c = pl->createCheckpoint();
 				if (!c) {
-					abortScan(pl, "scan stopped: could not save the game state");
+					abortScan(pl, "scan failed: could not save state");
 					break;
 				}
 				c->retain();
@@ -354,7 +369,7 @@ namespace {
 				injectDue(pl, g_scan.local, g_scan.localIdx);
 				stepGame(pl);
 				trackIdle(pl);
-				if (g_scan.idleTicks > 5000) abortScan(pl, "scan stopped: the game stopped advancing");
+				if (g_scan.idleTicks > 5000) abortScan(pl, "scan failed: game stopped advancing");
 				break;
 			}
 			case Phase::Restore: {
@@ -422,6 +437,7 @@ namespace {
 		g_scan = s;
 		g_res = Results{};
 		g_msg.clear();
+		g_msg2.clear();
 		g_dirty = true;
 		log::info("window scan started: {} clicks, range {}", g_scan.pressEv.size(), g_scan.rangeS);
 	}
@@ -504,7 +520,12 @@ public:
 
 	void destroyPlayer(PlayerObject* player, GameObject* object) {
 		if (g_scan.active) {
-			g_scan.died = true;
+			if (!g_scan.died) {
+				g_scan.died = true;
+				g_scan.deathObject = object ? object->m_objectID : -1;
+				g_scan.deathY = player ? player->getPositionY() : 0.f;
+				log::info("scan death at frame {}: object {}", progressOf(this), g_scan.deathObject);
+			}
 			return;
 		}
 		PlayLayer::destroyPlayer(player, object);
@@ -564,6 +585,7 @@ public:
 			line2 = "keep the game open";
 		} else if (!g_msg.empty()) {
 			line1 = g_msg;
+			line2 = g_msg2;
 		} else if (g_res.ready) {
 			line1 = fmt::format("clicks {}  sd {:.2f}f", g_res.windows.size(), g_res.sd);
 			line2 = fmt::format("avg {:.2f}f", g_res.mean);
