@@ -279,7 +279,7 @@ namespace {
 			}
 			case Phase::Advance: {
 				if (g_scan.died) {
-					abortScan(pl, fmt::format("scan stopped: replay died at frame {} (object {}, height {:.0f}) - make sure your bot is off", progressOf(pl), g_scan.deathObject, g_scan.deathY));
+					abortScan(pl, fmt::format("scan failed: died at frame {} obj {} y {:.0f}", progressOf(pl), g_scan.deathObject, g_scan.deathY));
 					break;
 				}
 				if (progressOf(pl) >= snapStepFor(g_scan.click)) {
@@ -289,13 +289,13 @@ namespace {
 				injectDue(pl, g_scan.ev, g_scan.baseIdx);
 				stepGame(pl);
 				trackIdle(pl);
-				if (g_scan.idleTicks > 5000) abortScan(pl, "scan stopped: the game stopped advancing");
+				if (g_scan.idleTicks > 5000) abortScan(pl, "scan failed: game stopped advancing");
 				break;
 			}
 			case Phase::Snapshot: {
 				CheckpointObject* c = pl->createCheckpoint();
 				if (!c) {
-					abortScan(pl, "scan stopped: could not save the game state");
+					abortScan(pl, "scan failed: could not save state");
 					break;
 				}
 				c->retain();
@@ -356,7 +356,7 @@ namespace {
 				injectDue(pl, g_scan.local, g_scan.localIdx);
 				stepGame(pl);
 				trackIdle(pl);
-				if (g_scan.idleTicks > 5000) abortScan(pl, "scan stopped: the game stopped advancing");
+				if (g_scan.idleTicks > 5000) abortScan(pl, "scan failed: game stopped advancing");
 				break;
 			}
 			case Phase::Restore: {
