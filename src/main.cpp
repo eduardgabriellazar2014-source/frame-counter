@@ -53,6 +53,7 @@ namespace {
 		size_t localIdx = 0;
 		bool died = false;
 		int restarts = 0;
+		int injectAhead = 0;  // 0 or 1: how many frames earlier the replay applies each click
 		int deathObject = -2;
 		float deathY = 0.f;
 		bool reachedEnd = false;
@@ -127,7 +128,7 @@ namespace {
 
 	void injectDue(PlayLayer* pl, std::vector<Ev> const& v, size_t& idx) {
 		long long prog = progressOf(pl);
-		while (idx < v.size() && v[idx].step <= prog) {
+		while (idx < v.size() && v[idx].step - g_scan.injectAhead <= prog) {
 			applyEvent(pl, v[idx]);
 			idx++;
 		}
@@ -270,9 +271,11 @@ namespace {
 		int nPress = static_cast<int>(g_scan.pressEv.size());
 		switch (g_scan.phase) {
 			case Phase::Restart: {
-				if (g_scan.restarts % 2 == 1) pl->resetLevel();
-				else pl->resetLevelFromStart();
+				pl->resetLevelFromStart();
 				g_scan.deathObject = -2;
+				g_scan.windows.clear();
+				g_scan.capped.clear();
+				g_scan.text.clear();
 				g_scan.died = false;
 				g_scan.reachedEnd = false;
 				g_scan.baseIdx = 0;
@@ -285,8 +288,11 @@ namespace {
 			}
 			case Phase::Advance: {
 				if (g_scan.died) {
-					if (progressOf(pl) < 40 && g_scan.restarts < 3) {
+					// The replay may apply clicks one frame late or early compared to the
+					// bot, so on a death try again with the other timing.
+					if (g_scan.restarts < 2) {
 						g_scan.restarts++;
+						g_scan.injectAhead = 1 - g_scan.injectAhead;
 						g_scan.phase = Phase::Restart;
 						break;
 					}
