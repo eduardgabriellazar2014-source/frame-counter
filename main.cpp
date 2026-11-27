@@ -52,6 +52,8 @@ namespace {
 		std::vector<Ev> local;
 		size_t localIdx = 0;
 		bool died = false;
+		int deathObject = -2;
+		float deathY = 0.f;
 		bool reachedEnd = false;
 		int idleTicks = 0;
 		long long lastProg = -1;
@@ -277,7 +279,7 @@ namespace {
 			}
 			case Phase::Advance: {
 				if (g_scan.died) {
-					abortScan(pl, fmt::format("scan stopped: replay died at frame {} (turn your bot off and try again)", progressOf(pl)));
+					abortScan(pl, fmt::format("scan stopped: replay died at frame {} (object {}, height {:.0f}) - make sure your bot is off", progressOf(pl), g_scan.deathObject, g_scan.deathY));
 					break;
 				}
 				if (progressOf(pl) >= snapStepFor(g_scan.click)) {
@@ -504,7 +506,12 @@ public:
 
 	void destroyPlayer(PlayerObject* player, GameObject* object) {
 		if (g_scan.active) {
-			g_scan.died = true;
+			if (!g_scan.died) {
+				g_scan.died = true;
+				g_scan.deathObject = object ? object->m_objectID : -1;
+				g_scan.deathY = player ? player->getPositionY() : 0.f;
+				log::info("scan death at frame {}: object {}", progressOf(this), g_scan.deathObject);
+			}
 			return;
 		}
 		PlayLayer::destroyPlayer(player, object);
